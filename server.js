@@ -209,6 +209,23 @@ const server = http.createServer((req, res) => {
       return reply(res, 200, 'image/svg+xml', req.method === 'HEAD' ? undefined : FAVICON_SVG,
         { 'Cache-Control': 'public, max-age=86400' });
     }
+    if (url.pathname === '/robots.txt') {
+      return reply(res, 200, 'text/plain; charset=utf-8', req.method === 'HEAD' ? undefined :
+        'User-agent: *\nAllow: /\nDisallow: /admin\n\nSitemap: https://mym-strangers.onrender.com/sitemap.xml\n',
+        { 'Cache-Control': 'public, max-age=86400' });
+    }
+    if (url.pathname === '/sitemap.xml') {
+      return reply(res, 200, 'application/xml; charset=utf-8', req.method === 'HEAD' ? undefined :
+        '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+        '  <url>\n' +
+        '    <loc>https://mym-strangers.onrender.com/</loc>\n' +
+        '    <changefreq>weekly</changefreq>\n' +
+        '    <priority>1.0</priority>\n' +
+        '  </url>\n' +
+        '</urlset>\n',
+        { 'Cache-Control': 'public, max-age=86400' });
+    }
     if (url.pathname === '/health') {
       // Anonymous aggregate stats only — no IPs, no identities, no content.
       let chatting = 0;
