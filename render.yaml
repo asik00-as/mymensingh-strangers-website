@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: mymensingh-strangers
+    env: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: GEO_CHECK
+        value: "off"
