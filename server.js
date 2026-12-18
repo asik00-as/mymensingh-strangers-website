@@ -33,8 +33,8 @@ const TRUST_PROXY = process.env.TRUST_PROXY !== undefined
 const ALLOWED_ORIGINS = new Set(
   (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean));
 
-const DISTRICTS = ['Mymensingh', 'Jamalpur', 'Sherpur', 'Netrokona'];
-const FALLBACK_MS = 8000;          // same-district first, whole division after 8s
+// Single division-wide queue: no district selection, and a partner's
+// district is never collected or revealed (true stranger anonymity).
 const MAX_MSG_LEN = 1000;
 const MSG_RATE = 30;               // messages per minute per socket
 const TYPING_RATE = 20;            // typing events per minute per socket
@@ -213,34 +213,24 @@ function broadcastOnline() {
 function removeFromQueue(ws) {
   const i = queue.indexOf(ws);
   if (i !== -1) queue.splice(i, 1);
-  if (ws._fallbackTimer) { clearTimeout(ws._fallbackTimer); ws._fallbackTimer = null; }
 }
 function tryMatch(ws) {
-  let partner = queue.find(q => q !== ws && q._district === ws._district && q.readyState === q.OPEN);
-  if (!partner) {
-    const now = Date.now();
-    partner = queue.find(q => q !== ws && q.readyState === q.OPEN &&
-      (ws._divisionReady || now - q._queuedAt >= FALLBACK_MS));
-  }
+  // Immediate match with whoever has been waiting longest in the single
+  // division-wide queue. No district data exists to match on or reveal.
+  const partner = queue.find(q => q !== ws && q.readyState === q.OPEN);
   if (!partner) return false;
   removeFromQueue(ws); removeFromQueue(partner);
   const room = { id: crypto.randomUUID(), a: ws, b: partner, log: [], startedAt: new Date().toISOString() };
   ws._room = room; partner._room = room;
-  send(ws, { type: 'matched', district: partner._district, sameDistrict: partner._district === ws._district });
-  send(partner, { type: 'matched', district: ws._district, sameDistrict: partner._district === ws._district });
+  send(ws, { type: 'matched' });
+  send(partner, { type: 'matched' });
   return true;
 }
 function enqueue(ws) {
-  ws._queuedAt = Date.now();
-  ws._divisionReady = false;
   if (tryMatch(ws)) return;
   if (queue.length >= MAX_QUEUE) return send(ws, { type: 'error', message: 'Server busy. Ektu pore try koro.' });
   queue.push(ws);
   send(ws, { type: 'waiting' });
-  ws._fallbackTimer = setTimeout(() => {
-    ws._divisionReady = true;
-    if (queue.includes(ws)) tryMatch(ws);
-  }, FALLBACK_MS);
 }
 function endRoom(ws, reason) {
   const room = ws._room;
@@ -285,7 +275,7 @@ const wss = new WebSocketServer({
 
 wss.on('connection', (ws, req) => {
   const ip = clientIp(req);
-  ws._ip = ip; ws._room = null; ws._district = null;
+  ws._ip = ip; ws._room = null; ws._joined = false;
   ws._msgTimes = []; ws._typingTimes = []; ws._actionTimes = [];
   ws._alive = true; ws._lastSeen = Date.now();
 
@@ -305,7 +295,7 @@ wss.on('connection', (ws, req) => {
 
   clients.add(ws);
   broadcastOnline();
-  send(ws, { type: 'hello', districts: DISTRICTS });
+  send(ws, { type: 'hello' });
 
   if (GEO_CHECK !== 'off') {
     fetch(`https://ipapi.co/${encodeURIComponent(ip)}/json/`,
@@ -340,12 +330,10 @@ wss.on('connection', (ws, req) => {
     switch (m.type) {
       case 'join': {
         if (m.adult !== true) return send(ws, { type: 'error', message: '18+ confirmation lagbe.' });
-        if (typeof m.district !== 'string' || !DISTRICTS.includes(m.district)) {
-          return send(ws, { type: 'error', message: 'District select koro.' });
-        }
+        // Any legacy 'district' field from an old client is ignored.
         if (ws._room) endRoom(ws, 'next');
         removeFromQueue(ws);
-        ws._district = m.district;
+        ws._joined = true;
         return enqueue(ws);
       }
       case 'msg': {
@@ -372,7 +360,7 @@ wss.on('connection', (ws, req) => {
       case 'next': {
         endRoom(ws, 'next');
         removeFromQueue(ws);
-        if (ws._district) enqueue(ws);
+        if (ws._joined) enqueue(ws);
         return;
       }
       case 'end': {
@@ -389,7 +377,6 @@ wss.on('connection', (ws, req) => {
           if (!rateLimited(reportHits, ws._ip, REPORT_RATE, 3600000)) {
             const report = {
               id: crypto.randomUUID(), kind: m.type, at: new Date().toISOString(),
-              districts: [room.a._district, room.b._district],
               reporterIp: ws._ip, reportedIp: other ? other._ip : null,
               reason: typeof m.reason === 'string' ? cleanText(m.reason, 500) : '',
               transcript: room.log.slice(),

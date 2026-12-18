@@ -47,7 +47,7 @@ take over admin, or read other people's chats.
 ## সীমাবদ্ধতা / Honest limits
 - **বড় DDoS attack** (হাজার হাজার fake connection) free tier-এ পুরোপুরি আটকানো যায় না —
   সেটার জন্য Cloudflare-এর মতো CDN/paid protection লাগে। ছোটখাটো flood rate-limit-এই আটকে যাবে।
-- **Region check:** district self-selected; IP geo check optional (`GEO_CHECK`) আর VPN দিয়ে
+- **Region check:** district select নেই, stranger-এর district-ও কখনো দেখানো হয় না; IP geo check optional (`GEO_CHECK`) আর VPN দিয়ে
   bypass করা যায়। কেউ আসলেই ময়মনসিংহের কিনা 100% verify করার উপায় নেই।
 - **Ban memory-তে থাকে** — server restart/redeploy হলে ban list মুছে যায় (30-min ban এমনিতেই
   temporary)। Free tier ঘুমিয়ে গেলে প্রথম load-এ ~50 second লাগতে পারে।

@@ -5,7 +5,7 @@ Anonymous text-only stranger chat, shudhu **Mymensingh division**-er manuser jon
 leave korlei delete. Shudhu report kora chat admin review-er jonno save hoy. 18+ only.
 
 ## Features
-- District select kore random stranger matching (same district age, 8 second pore puro division)
+- Ekta division-wide queue: Start chaplei random stranger-er sathe immediate match (district select nai, stranger-er district-o dekhano hoy na)
 - Online count, typing indicator, Next Stranger / End / Report / Block
 - Safety: 18+ gate, message length + rate limit, phone-number share korle warning,
   block = 30 minute temporary ban, connection rate limit
@@ -48,7 +48,7 @@ start command `npm start`, env vars uporer motoi. Railway-te free credit sesh ho
 4. Kichukkhon (koyek minute theke koyek ghonta) pore domain-e site khulbe, HTTPS auto hobe.
 
 ## GEO_CHECK — region restriction
-- `off` (default): user nije district select kore, eitai restriction.
+- `off` (default): kono geo check nai; site Mymensingh division-er jonno bole prochar kora hoy, district select-o nai.
 - `warn`: IP location Mymensingh division-er baire mone hole warning dekhay.
 - `block`: baire mone hole dhukte dey na.
 **Honest limit:** IP location approximate — mobile network-e bhul jayga dekhate pare,
