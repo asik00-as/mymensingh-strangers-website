@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Mymensingh Strangers — অপরিচিতের সাথে কথা বলুন</title>
-<style>
+<style nonce="__CSP_NONCE__">
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans Bengali',sans-serif;background:#0f172a;color:#e2e8f0;min-height:100vh;display:flex;flex-direction:column}
   header{padding:16px 20px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b}
@@ -109,7 +109,7 @@
   Kaan Pete Roi: <a href="tel:+8809612119911">+880 9612-119911</a> · Emergency: <a href="tel:999">999</a>
 </footer>
 
-<script>
+<script nonce="__CSP_NONCE__">
 const $ = id => document.getElementById(id);
 let ws = null, matched = false, typingTimer = null;
 
@@ -138,11 +138,14 @@ function connect() {
     ws.send(JSON.stringify({ type: 'join', adult: true, district: $('district').value }));
   };
   ws.onmessage = ev => {
-    const m = JSON.parse(ev.data);
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (m.type === 'online') $('onlineCount').textContent = m.count;
     else if (m.type === 'waiting') {
       matched = false; setComposer(false);
-      $('status').innerHTML = '<span class="spinner"></span>Stranger খোঁজা হচ্ছে… (looking for a stranger)';
+      $('status').textContent = '';
+      const sp = document.createElement('span'); sp.className = 'spinner';
+      $('status').appendChild(sp);
+      $('status').appendChild(document.createTextNode('Stranger খোঁজা হচ্ছে… (looking for a stranger)'));
     }
     else if (m.type === 'matched') {
       matched = true; setComposer(true);
@@ -176,7 +179,9 @@ function connect() {
     else if (m.type === 'geo_blocked') { sysMsg('এই site শুধু ময়মনসিংহ বিভাগের মানুষের জন্য।', true); $('status').textContent = 'Region restricted.'; }
     else if (m.type === 'error') sysMsg(m.message, true);
   };
-  ws.onclose = () => { if (matched) sysMsg('Connection বন্ধ হয়ে গেছে। Page refresh করুন।', true); };
+  clearInterval(ws._keepalive);
+  ws._keepalive = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' })); }, 60000);
+  ws.onclose = () => { clearInterval(ws._keepalive); if (matched) sysMsg('Connection বন্ধ হয়ে গেছে। Page refresh করুন।', true); };
 }
 
 $('startBtn').addEventListener('click', () => {
@@ -201,7 +206,7 @@ $('input').addEventListener('input', () => {
 });
 
 $('nextBtn').addEventListener('click', () => {
-  $('messages').innerHTML = ''; matched = false; setComposer(false);
+  $('messages').textContent = ''; matched = false; setComposer(false);
   if (!ws || ws.readyState !== WebSocket.OPEN) return connect();
   ws.send(JSON.stringify({ type: 'next' }));
 });
