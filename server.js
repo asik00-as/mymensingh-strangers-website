@@ -101,6 +101,7 @@ function cleanText(s, max) {
 /* ---------- State (memory only) ---------- */
 const clients = new Set();       // all sockets
 const queue = [];                // waiting sockets
+let totalMatches = 0;            // cumulative matches since server start (aggregate only)
 const bans = new Map();          // ip -> ban expiry timestamp
 const connHits = new Map();      // ip -> [timestamps]
 const connPerIp = new Map();     // ip -> concurrent socket count
@@ -160,7 +161,13 @@ const server = http.createServer((req, res) => {
       return res.end(req.method === 'HEAD' ? undefined : html);
     }
     if (url.pathname === '/health') {
-      return reply(res, 200, 'application/json', JSON.stringify({ ok: true, online: clients.size }));
+      // Anonymous aggregate stats only — no IPs, no identities, no content.
+      let chatting = 0;
+      for (const ws of clients) if (ws._room && ws.readyState === ws.OPEN) chatting++;
+      const waiting = queue.filter(ws => ws.readyState === ws.OPEN).length;
+      return reply(res, 200, 'application/json', JSON.stringify({
+        ok: true, online: clients.size, waiting, chatting, totalMatches,
+      }));
     }
     if (url.pathname === '/admin') {
       const ip = clientIp(req);
@@ -222,6 +229,7 @@ function tryMatch(ws) {
   removeFromQueue(ws); removeFromQueue(partner);
   const room = { id: crypto.randomUUID(), a: ws, b: partner, log: [], startedAt: new Date().toISOString() };
   ws._room = room; partner._room = room;
+  totalMatches++;
   send(ws, { type: 'matched' });
   send(partner, { type: 'matched' });
   return true;
