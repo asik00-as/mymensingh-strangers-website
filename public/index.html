@@ -4,6 +4,18 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Mymensingh Strangers — অপরিচিতের সাথে কথা বলুন</title>
+<meta name="description" content="ময়মনসিংহ বিভাগের অপরিচিত কারো সাথে anonymous text chat — নাম নেই, প্রোফাইল নেই, সাইনআপ নেই। Chat temporary, কোনো history থাকে না। শুধু ১৮+ দের জন্য।">
+<meta name="theme-color" content="#07110d">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Mymensingh Strangers">
+<meta property="og:title" content="Mymensingh Strangers — ময়মনসিংহের অপরিচিত কারো সাথে আড্ডা দাও!">
+<meta property="og:description" content="নাম নেই, প্রোফাইল নেই, সাইনআপ নেই — শুধু ময়মনসিংহ বিভাগের অপরিচিত কারো সাথে anonymous text chat। শুধু ১৮+ দের জন্য।">
+<meta property="og:url" content="https://mym-strangers.onrender.com/">
+<meta property="og:image" content="https://mym-strangers.onrender.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <style nonce="__CSP_NONCE__">
   *{box-sizing:border-box;margin:0;padding:0}
   :root{
@@ -141,18 +153,36 @@
   #send:disabled{opacity:.35;cursor:not-allowed}
   #send svg{width:21px;height:21px;fill:currentColor}
 
+  .topbar{position:sticky;top:8px;z-index:30;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  #banner{position:sticky;top:8px;z-index:60;background:#f5c451;color:#2a1d00;text-align:center;
+    padding:12px 16px;border-radius:16px;font-weight:700;font-size:14.5px;line-height:1.55;margin-bottom:12px}
+  .msg-row{display:flex;align-items:center;gap:6px;max-width:88%}
+  .msg-row.me{align-self:flex-end;flex-direction:row-reverse}
+  .msg-row.them{align-self:flex-start}
+  .msg-row .bubble{max-width:100%}
+  .reply-btn{width:30px;height:30px;border-radius:50%;color:var(--faint);font-size:15px;flex:none;
+    opacity:.45;display:flex;align-items:center;justify-content:center}
+  .reply-btn:hover{opacity:1;background:rgba(255,255,255,.07);color:var(--text)}
+  .quote{font-size:12.5px;line-height:1.45;padding:6px 9px;border-radius:10px;margin-bottom:6px;
+    background:rgba(0,0,0,.16);border-left:3px solid rgba(255,255,255,.45);
+    white-space:pre-wrap;word-wrap:break-word;opacity:.9}
+  .them .quote{background:rgba(255,255,255,.07)}
+  .seen-line{align-self:flex-end;color:var(--faint);font-size:12px;padding:0 4px}
+  #replyBar{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);
+    border-left:3px solid var(--green);border-radius:14px;padding:9px 13px;margin-top:6px;font-size:13.5px;color:var(--muted)}
+  #replyBar .q{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #replyBar button{color:var(--muted);font-size:16px;flex:none}
   footer{padding:0 16px 18px;text-align:center;font-size:12px;color:var(--faint);line-height:1.7}
   @media (max-width:480px){
     .card{padding:28px 22px 26px;border-radius:24px}
     main{padding:14px 12px 20px}
     #nextBtn{padding:14px 17px}
   }
-  #maintBanner{position:sticky;top:0;z-index:50;background:#f5c451;color:#2a1d00;text-align:center;padding:14px 16px;font-weight:700;font-size:15px;line-height:1.6}
 </style>
 </head>
 <body>
-<div id="maintBanner">সাময়িক সমস্যার জন্য আন্তরিকভাবে দুঃখিত 🙏<br>সাইটের কাজ চলছে, ৫ মিনিট পর আবার আসুন।</div>
 <main>
+  <div id="banner" class="hidden" role="alert"></div>
   <!-- Landing -->
   <section id="landing">
     <div class="card">
@@ -219,6 +249,7 @@
 
     <div id="messages"></div>
     <div id="typing"></div>
+    <div id="replyBar" class="hidden"><span class="q" id="replyQuote"></span><button type="button" id="replyCancel" aria-label="Cancel reply">✕</button></div>
     <div class="composer">
       <button type="button" id="nextBtn">Next</button>
       <input id="input" type="text" maxlength="1000" placeholder="Type a message" autocomplete="off" disabled>
@@ -237,6 +268,13 @@
 <script nonce="__CSP_NONCE__">
 const $ = id => document.getElementById(id);
 let ws = null, matched = false, inChat = false, typingTimer = null;
+let replyTarget = null, pendingOwn = [], lastSeenId = 0, seenEl = null;
+let intentionalClose = false, reconnectDelay = 1000, reconnectTimer = null;
+let sessionToken = null;
+try { sessionToken = sessionStorage.getItem('ms_session'); } catch (e) {}
+function saveSession(t) { sessionToken = t; try { sessionStorage.setItem('ms_session', t); } catch (e) {} }
+function showBanner(text) { const b = $('banner'); b.textContent = text; b.classList.remove('hidden'); }
+function hideBanner() { $('banner').classList.add('hidden'); }
 
 /* 18+ gate */
 $('adult').addEventListener('change', e => {
@@ -251,12 +289,54 @@ function sysMsg(text, warn) {
   d.textContent = text;
   $('messages').appendChild(d); scrollDown();
 }
-function bubble(text, cls) {
+function bubble(text, cls, id, quote) {
+  const row = document.createElement('div');
+  row.className = 'msg-row ' + cls;
   const d = document.createElement('div');
   d.className = 'bubble ' + cls;
-  d.textContent = text;
-  $('messages').appendChild(d); scrollDown();
+  if (quote) {
+    const q = document.createElement('div'); q.className = 'quote'; q.textContent = quote;
+    d.appendChild(q);
+  }
+  const body = document.createElement('div'); body.textContent = text;
+  d.appendChild(body);
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'reply-btn'; btn.textContent = '↩';
+  btn.setAttribute('aria-label', 'Reply to this message');
+  const rec = { id: id || null, text: text, row: row };
+  btn.addEventListener('click', () => setReply(rec));
+  let pressTimer = null;
+  d.addEventListener('pointerdown', () => { pressTimer = setTimeout(() => setReply(rec), 500); });
+  d.addEventListener('pointerup', () => clearTimeout(pressTimer));
+  d.addEventListener('pointerleave', () => clearTimeout(pressTimer));
+  row.appendChild(d); row.appendChild(btn);
+  $('messages').appendChild(row); scrollDown();
+  return rec;
 }
+function setReply(rec) {
+  if (!matched) return;
+  replyTarget = rec;
+  $('replyQuote').textContent = 'Reply: ' + rec.text.slice(0, 120);
+  $('replyBar').classList.remove('hidden');
+  $('input').focus();
+}
+function clearReply() { replyTarget = null; $('replyBar').classList.add('hidden'); }
+$('replyCancel').addEventListener('click', clearReply);
+function markSeen(id) {
+  // Show "Seen" under my latest message the stranger has seen.
+  if (seenEl) seenEl.remove();
+  seenEl = document.createElement('div');
+  seenEl.className = 'seen-line'; seenEl.textContent = 'Seen ✓';
+  $('messages').appendChild(seenEl); scrollDown();
+}
+function sendSeen(id) {
+  if (!id || id <= lastSeenId) return;
+  if (document.visibilityState !== 'visible') return;
+  lastSeenId = id;
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'seen', id: id }));
+}
+document.addEventListener('visibilitychange', () => { if (lastPendingSeen) sendSeen(lastPendingSeen); });
+let lastPendingSeen = 0;
 function setComposer(on) {
   $('input').disabled = !on; $('send').disabled = !on;
   if (on) $('input').focus();
@@ -285,10 +365,50 @@ function setTyping(on) {
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(proto + '//' + location.host);
+  ws.onopen = () => {
+    reconnectDelay = 1000;
+    if (sessionToken) ws.send(JSON.stringify({ type: 'resume', session: sessionToken }));
+  };
   ws.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (!m || typeof m.type !== 'string') return;
-    if (m.type === 'online') setOnline(m.count);
+    if (m.type === 'hello') { if (!sessionToken && m.session) saveSession(m.session); }
+    else if (m.type === 'resumed') {
+      hideBanner();
+      if (m.matched) {
+        matched = true; inChat = true;
+        $('landing').classList.add('hidden'); $('chatView').classList.remove('hidden');
+        showWaiting(false); setComposer(true);
+        $('chatTitle').textContent = 'Stranger';
+        sysMsg('Connection ফিরে এসেছে — chat আবার চালু হয়েছে।');
+      }
+    }
+    else if (m.type === 'resume_failed') {
+      // Old session gone (grace expired / server restarted): start fresh.
+      if (m.session) saveSession(m.session);
+      else { try { sessionStorage.removeItem('ms_session'); } catch (e) {} sessionToken = null; }
+      hideBanner();
+      if (inChat && matched) {
+        matched = false; setComposer(false);
+        sysMsg('Connection কেটে গিয়েছিল, আগের chat আর নেই। "Next" চাপলে নতুন stranger পাবেন।', true);
+      }
+    }
+    else if (m.type === 'partner_reconnecting') {
+      showBanner('Stranger reconnecting… তার network-এ সমস্যা হতে পারে, একটু অপেক্ষা করুন।');
+      $('chatTitle').textContent = 'Stranger reconnecting…';
+    }
+    else if (m.type === 'partner_back') {
+      hideBanner();
+      $('chatTitle').textContent = 'Stranger';
+      sysMsg('Stranger আবার connection-এ ফিরে এসেছেন।');
+    }
+    else if (m.type === 'maintenance') { showBanner(m.message); }
+    else if (m.type === 'msg_ack') {
+      const rec = pendingOwn.shift();
+      if (rec) rec.id = m.id;
+    }
+    else if (m.type === 'seen') { if (matched) markSeen(m.id); }
+    else if (m.type === 'online') setOnline(m.count);
     else if (m.type === 'waiting') {
       matched = false; setComposer(false); setTyping(false);
       $('chatTitle').textContent = 'Finding a stranger…';
@@ -296,12 +416,20 @@ function connect() {
       showWaiting(true);
     }
     else if (m.type === 'matched') {
-      matched = true; showWaiting(false); setComposer(true);
+      matched = true; hideBanner(); clearReply(); pendingOwn = []; lastSeenId = 0; lastPendingSeen = 0;
+      if (seenEl) { seenEl.remove(); seenEl = null; }
+      showWaiting(false); setComposer(true);
       $('chatTitle').textContent = 'Stranger';
       $('chatMeta').textContent = 'ময়মনসিংহ বিভাগ';
       sysMsg('Connected to a stranger. ভদ্রভাবে কথা বলুন, ব্যক্তিগত তথ্য শেয়ার করবেন না।');
     }
-    else if (m.type === 'msg') { setTyping(false); if (matched) $('chatTitle').textContent = 'Stranger'; bubble(m.text, 'them'); }
+    else if (m.type === 'msg') {
+      setTyping(false); hideBanner();
+      if (matched) $('chatTitle').textContent = 'Stranger';
+      bubble(m.text, 'them', m.id, m.quote || null);
+      lastPendingSeen = m.id || 0;
+      sendSeen(m.id);
+    }
     else if (m.type === 'typing') {
       if (matched) $('chatTitle').textContent = 'Stranger is typing…';
       setTyping(true);
@@ -309,7 +437,7 @@ function connect() {
       typingTimer = setTimeout(() => { setTyping(false); if (matched) $('chatTitle').textContent = 'Stranger'; }, 2500);
     }
     else if (m.type === 'partner_left') {
-      matched = false; setComposer(false); setTyping(false); showWaiting(false);
+      matched = false; hideBanner(); clearReply(); setComposer(false); setTyping(false); showWaiting(false);
       $('chatTitle').textContent = 'Stranger disconnected';
       sysMsg('Stranger chat ছেড়ে গেছেন। নতুন কারো জন্য "Next" চাপুন।');
     }
@@ -334,7 +462,12 @@ function connect() {
   ws._keepalive = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' })); }, 60000);
   ws.onclose = () => {
     clearInterval(ws._keepalive);
-    if (inChat && matched) { matched = false; setComposer(false); sysMsg('Connection বন্ধ হয়ে গেছে। Page refresh করুন।', true); }
+    if (intentionalClose) return;
+    // Auto-reconnect with backoff; session token resumes the same chat.
+    showBanner('Reconnecting… আপনার connection কেটে গেছে, আবার যোগ দেওয়ার চেষ্টা চলছে।');
+    clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(() => { connect(); }, reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * 2, 10000);
   };
 }
 connect(); /* live online count on the landing card */
@@ -359,8 +492,17 @@ $('startArrow').addEventListener('click', startChat);
 function sendMsg() {
   const text = $('input').value.trim();
   if (!text || !matched || !ws) return;
-  ws.send(JSON.stringify({ type: 'msg', text }));
-  bubble(text, 'me');
+  const payload = { type: 'msg', text };
+  let quote = null;
+  if (replyTarget && replyTarget.id) {
+    payload.replyTo = replyTarget.id;
+    payload.quote = replyTarget.text.slice(0, 200);
+    quote = payload.quote;
+  }
+  ws.send(JSON.stringify(payload));
+  pendingOwn.push(bubble(text, 'me', null, quote));
+  if (seenEl) { seenEl.remove(); seenEl = null; }
+  clearReply();
   $('input').value = '';
 }
 $('send').addEventListener('click', sendMsg);
@@ -372,17 +514,20 @@ $('input').addEventListener('input', () => {
 });
 
 $('nextBtn').addEventListener('click', () => {
-  $('messages').textContent = ''; matched = false; setComposer(false); setTyping(false);
+  $('messages').textContent = ''; matched = false; clearReply(); pendingOwn = []; seenEl = null;
+  setComposer(false); setTyping(false);
   closeMenu();
   if (!ws || ws.readyState !== WebSocket.OPEN) { startChat(); return; }
   showWaiting(true);
   ws.send(JSON.stringify({ type: 'next' }));
 });
 $('cancelBtn').addEventListener('click', () => {
+  intentionalClose = true;
   if (ws && ws.readyState === WebSocket.OPEN) { try { ws.send(JSON.stringify({ type: 'end' })); } catch (e) {} }
   location.reload();
 });
 $('endBtn').addEventListener('click', () => {
+  intentionalClose = true;
   if (ws) { try { ws.send(JSON.stringify({ type: 'end' })); } catch (e) {} ws.close(); }
   location.reload();
 });
