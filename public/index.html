@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mymensingh Strangers — অপরিচিতের সাথে কথা বলুন</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans Bengali',sans-serif;background:#0f172a;color:#e2e8f0;min-height:100vh;display:flex;flex-direction:column}
+  header{padding:16px 20px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b}
+  .logo{font-size:20px;font-weight:800}.logo span{color:#38bdf8}
+  .online{font-size:13px;color:#94a3b8}.online b{color:#4ade80}
+  main{flex:1;display:flex;flex-direction:column;max-width:720px;width:100%;margin:0 auto;padding:20px}
+  .card{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:24px}
+  h1{font-size:26px;margin-bottom:8px}
+  .sub{color:#94a3b8;font-size:14px;line-height:1.6;margin-bottom:18px}
+  ul.rules{list-style:none;margin-bottom:18px;font-size:14px;line-height:2}
+  ul.rules li::before{content:'✓ ';color:#4ade80;font-weight:700}
+  label{font-size:14px;display:block;margin-bottom:8px;color:#cbd5e1}
+  select{width:100%;padding:12px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#e2e8f0;font-size:16px;margin-bottom:16px}
+  .age{display:flex;gap:10px;align-items:flex-start;background:#0f172a;border:1px solid #475569;border-radius:10px;padding:12px;margin-bottom:16px;font-size:14px;line-height:1.5;cursor:pointer}
+  .age input{width:20px;height:20px;margin-top:2px;accent-color:#38bdf8}
+  button{cursor:pointer;border:none;border-radius:10px;font-size:15px;font-weight:700;padding:13px 20px}
+  .primary{width:100%;background:#0284c7;color:#fff;font-size:17px}
+  .primary:disabled{background:#334155;color:#64748b;cursor:not-allowed}
+  .help{margin-top:18px;font-size:13px;color:#94a3b8;line-height:1.7;text-align:center}
+  .help a{color:#38bdf8;text-decoration:none;font-weight:700}
+  #chatView{display:none;flex:1;flex-direction:column}
+  .chatbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .status{flex:1;font-size:14px;color:#94a3b8;min-width:140px}
+  .btn{background:#334155;color:#e2e8f0;padding:9px 14px;font-size:13px}
+  .btn.danger{background:#7f1d1d}.btn.warn{background:#713f12}
+  #messages{flex:1;overflow-y:auto;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px;min-height:300px}
+  .bubble{max-width:78%;padding:10px 14px;border-radius:16px;font-size:15px;line-height:1.5;word-wrap:break-word;white-space:pre-wrap}
+  .me{align-self:flex-end;background:#0284c7;color:#fff;border-bottom-right-radius:4px}
+  .them{align-self:flex-start;background:#334155;border-bottom-left-radius:4px}
+  .sys{align-self:center;color:#94a3b8;font-size:13px;text-align:center;padding:4px 8px}
+  .sys.warn{color:#fbbf24}
+  #typing{font-size:13px;color:#94a3b8;height:20px;padding:4px 2px}
+  .composer{display:flex;gap:8px;margin-top:8px}
+  #input{flex:1;padding:13px;border-radius:10px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;font-size:16px}
+  #send{background:#0284c7;color:#fff}
+  footer{padding:14px;text-align:center;font-size:12px;color:#64748b;line-height:1.7}
+  footer a{color:#38bdf8;text-decoration:none}
+  .spinner{display:inline-block;width:14px;height:14px;border:2px solid #475569;border-top-color:#38bdf8;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Mymensingh <span>Strangers</span></div>
+  <div class="online"><b id="onlineCount">–</b> online</div>
+</header>
+
+<main>
+  <!-- Landing -->
+  <section id="landing">
+    <div class="card">
+      <h1>অপরিচিত কারো সাথে কথা বলুন</h1>
+      <p class="sub">শুধু <b>ময়মনসিংহ বিভাগের</b> মানুষের জন্য anonymous text chat. No signup, no profile — random একজন stranger-এর সাথে match হবে।</p>
+      <ul class="rules">
+        <li>Text only — ছবি/ভিডিও নেই</li>
+        <li>Chat temporary — leave করলেই delete হয়ে যায়</li>
+        <li>নাম, পরিচয় কিছুই দেখানো হয় না</li>
+        <li>শুধুমাত্র ১৮+ (18 or older)</li>
+      </ul>
+
+      <label for="district">আপনার জেলা / Your district</label>
+      <select id="district">
+        <option value="Mymensingh">ময়মনসিংহ (Mymensingh)</option>
+        <option value="Jamalpur">জামালপুর (Jamalpur)</option>
+        <option value="Sherpur">শেরপুর (Sherpur)</option>
+        <option value="Netrokona">নেত্রকোনা (Netrokona)</option>
+      </select>
+
+      <label class="age">
+        <input type="checkbox" id="adult">
+        <span>আমার বয়স ১৮ বছর বা তার বেশি, এবং আমি বুঝি এখানে অপরিচিত মানুষের সাথে কথা হবে। নিজের phone number, ঠিকানা বা ব্যক্তিগত তথ্য শেয়ার করব না।<br>
+        <small style="color:#94a3b8">I am 18 or older and will not share personal information.</small></span>
+      </label>
+
+      <button class="primary" id="startBtn" disabled>Start Chat — কথা শুরু করুন</button>
+
+      <p class="help">মন খারাপ লাগলে একা থাকবেন না — <b>Kaan Pete Roi</b> ফ্রি ও গোপনীয় emotional support:<br>
+      <a href="tel:+8809612119911">+880 9612-119911</a> &nbsp;·&nbsp; জরুরি প্রয়োজনে <a href="tel:999">999</a></p>
+    </div>
+  </section>
+
+  <!-- Chat -->
+  <section id="chatView">
+    <div class="chatbar">
+      <div class="status" id="status">Connecting…</div>
+      <button class="btn" id="nextBtn">Next Stranger ⏭</button>
+      <button class="btn warn" id="reportBtn">Report</button>
+      <button class="btn danger" id="blockBtn">Block</button>
+      <button class="btn danger" id="endBtn">End Chat</button>
+    </div>
+    <div id="messages"></div>
+    <div id="typing"></div>
+    <div class="composer">
+      <input id="input" type="text" maxlength="1000" placeholder="Message লিখুন…" autocomplete="off" disabled>
+      <button id="send" disabled>Send</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Chats are temporary and deleted when you leave. Only a reported chat is kept for safety review.<br>
+  Kaan Pete Roi: <a href="tel:+8809612119911">+880 9612-119911</a> · Emergency: <a href="tel:999">999</a>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+let ws = null, matched = false, typingTimer = null;
+
+$('adult').addEventListener('change', e => { $('startBtn').disabled = !e.target.checked; });
+
+function sysMsg(text, warn) {
+  const d = document.createElement('div');
+  d.className = 'sys' + (warn ? ' warn' : '');
+  d.textContent = text;
+  $('messages').appendChild(d);
+  $('messages').scrollTop = $('messages').scrollHeight;
+}
+function bubble(text, cls) {
+  const d = document.createElement('div');
+  d.className = 'bubble ' + cls;
+  d.textContent = text;
+  $('messages').appendChild(d);
+  $('messages').scrollTop = $('messages').scrollHeight;
+}
+function setComposer(on) { $('input').disabled = !on; $('send').disabled = !on; if (on) $('input').focus(); }
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(proto + '//' + location.host);
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: 'join', adult: true, district: $('district').value }));
+  };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'online') $('onlineCount').textContent = m.count;
+    else if (m.type === 'waiting') {
+      matched = false; setComposer(false);
+      $('status').innerHTML = '<span class="spinner"></span>Stranger খোঁজা হচ্ছে… (looking for a stranger)';
+    }
+    else if (m.type === 'matched') {
+      matched = true; setComposer(true);
+      $('status').textContent = 'Connected — stranger from ' + m.district + (m.sameDistrict ? ' (same district)' : ' (Mymensingh division)');
+      sysMsg('একজন stranger-এর সাথে connect হয়েছেন। ভদ্রভাবে কথা বলুন, ব্যক্তিগত তথ্য শেয়ার করবেন না।');
+    }
+    else if (m.type === 'msg') { $('typing').textContent = ''; bubble(m.text, 'them'); }
+    else if (m.type === 'typing') {
+      $('typing').textContent = 'Stranger is typing…';
+      clearTimeout(typingTimer);
+      typingTimer = setTimeout(() => $('typing').textContent = '', 2500);
+    }
+    else if (m.type === 'partner_left') {
+      matched = false; setComposer(false);
+      $('status').textContent = 'Stranger disconnected.';
+      sysMsg('Stranger chat ছেড়ে গেছেন। নতুন কারো জন্য "Next Stranger" চাপুন।');
+    }
+    else if (m.type === 'safety_warn') {
+      sysMsg('⚠ সতর্কতা: মনে হচ্ছে আপনি phone number / ব্যক্তিগত তথ্য শেয়ার করছেন। অপরিচিতকে এগুলো দেবেন না।', true);
+    }
+    else if (m.type === 'reported') {
+      matched = false; setComposer(false);
+      $('status').textContent = 'Chat ended.';
+      sysMsg(m.kind === 'block' ? 'Blocked. এই stranger আর আপনার সাথে match হবে না।' : 'Report পাঠানো হয়েছে। ধন্যবাদ।');
+    }
+    else if (m.type === 'banned') {
+      sysMsg('আপনি সাময়িকভাবে blocked আছেন। ' + m.minutes + ' minute পরে আবার try করুন।', true);
+      $('status').textContent = 'Temporarily blocked.';
+    }
+    else if (m.type === 'geo_warn') sysMsg('Note: আপনার location Mymensingh division-এর বাইরে মনে হচ্ছে। এই site শুধু ময়মনসিংহ বিভাগের জন্য।', true);
+    else if (m.type === 'geo_blocked') { sysMsg('এই site শুধু ময়মনসিংহ বিভাগের মানুষের জন্য।', true); $('status').textContent = 'Region restricted.'; }
+    else if (m.type === 'error') sysMsg(m.message, true);
+  };
+  ws.onclose = () => { if (matched) sysMsg('Connection বন্ধ হয়ে গেছে। Page refresh করুন।', true); };
+}
+
+$('startBtn').addEventListener('click', () => {
+  $('landing').style.display = 'none';
+  $('chatView').style.display = 'flex';
+  connect();
+});
+
+function sendMsg() {
+  const text = $('input').value.trim();
+  if (!text || !matched || !ws) return;
+  ws.send(JSON.stringify({ type: 'msg', text }));
+  bubble(text, 'me');
+  $('input').value = '';
+}
+$('send').addEventListener('click', sendMsg);
+$('input').addEventListener('keydown', e => { if (e.key === 'Enter') sendMsg(); });
+let lastTyping = 0;
+$('input').addEventListener('input', () => {
+  const now = Date.now();
+  if (matched && ws && now - lastTyping > 1500) { lastTyping = now; ws.send(JSON.stringify({ type: 'typing' })); }
+});
+
+$('nextBtn').addEventListener('click', () => {
+  $('messages').innerHTML = ''; matched = false; setComposer(false);
+  if (!ws || ws.readyState !== WebSocket.OPEN) return connect();
+  ws.send(JSON.stringify({ type: 'next' }));
+});
+$('endBtn').addEventListener('click', () => {
+  if (ws) { try { ws.send(JSON.stringify({ type: 'end' })); } catch(e){} ws.close(); }
+  location.reload();
+});
+$('reportBtn').addEventListener('click', () => {
+  if (!matched) return;
+  const reason = prompt('Report-এর কারণ লিখুন (optional):') || '';
+  ws.send(JSON.stringify({ type: 'report', reason }));
+});
+$('blockBtn').addEventListener('click', () => {
+  if (!matched) return;
+  if (confirm('এই stranger-কে block করবেন? Chat শেষ হয়ে যাবে।'))
+    ws.send(JSON.stringify({ type: 'block', reason: 'blocked by user' }));
+});
+</script>
+</body>
+</html>
