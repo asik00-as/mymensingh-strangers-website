@@ -50,10 +50,18 @@ const ADMIN_FAIL_LIMIT = 10;       // failed admin logins per 10 min per IP
 const BAN_MS = 30 * 60 * 1000;     // temporary block ban: 30 minutes
 const IDLE_MS = 5 * 60 * 1000;     // drop sockets idle (no message) this long
 const HEARTBEAT_MS = 30000;        // ping/pong liveness check
+const SEEN_RATE = 120;             // seen receipts per minute per socket
+const BROADCAST_RATE = 10;         // admin broadcasts per hour per IP
+const RECONNECT_GRACE_MS = 30000;  // keep room 30s for a dropped partner
+const SESSION_RE = /^[0-9a-f]{64}$/;
 const REPORTS_DIR = path.join(__dirname, 'reports');
 fs.mkdirSync(REPORTS_DIR, { recursive: true });
 
 const INDEX_TEMPLATE = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+// Link-preview image + favicon, loaded once at startup (optional files).
+let OG_PNG = null, FAVICON_SVG = null;
+try { OG_PNG = fs.readFileSync(path.join(__dirname, 'public', 'og.png')); } catch {}
+try { FAVICON_SVG = fs.readFileSync(path.join(__dirname, 'public', 'favicon.svg')); } catch {}
 
 if (!ADMIN_ENABLED) {
   console.warn('[security] ADMIN_TOKEN missing or shorter than 24 chars — /admin is DISABLED.');
@@ -107,12 +115,14 @@ const connHits = new Map();      // ip -> [timestamps]
 const connPerIp = new Map();     // ip -> concurrent socket count
 const reportHits = new Map();    // ip -> [timestamps]
 const adminFails = new Map();    // ip -> [timestamps]
+const broadcastHits = new Map(); // ip -> [timestamps]
+const sessions = new Map();      // session token -> {ws, room, joined, timer}
 
 // Periodic cleanup so attacker-controlled keys can't grow maps without bound.
 setInterval(() => {
   const now = Date.now();
   for (const [ip, exp] of bans) if (exp <= now) bans.delete(ip);
-  for (const map of [connHits, reportHits, adminFails]) {
+  for (const map of [connHits, reportHits, adminFails, broadcastHits]) {
     for (const [k, hits] of map) {
       while (hits.length && now - hits[0] >= 3600000) hits.shift();
       if (!hits.length) map.delete(k);
@@ -125,7 +135,7 @@ function securityHeaders(nonce) {
   return {
     'Content-Security-Policy':
       `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; ` +
-      `connect-src 'self'; img-src 'none'; font-src 'none'; media-src 'none'; ` +
+      `connect-src 'self'; img-src 'self'; font-src 'none'; media-src 'none'; ` +
       `base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
@@ -145,12 +155,43 @@ function reply(res, status, type, body, extra) {
 
 const server = http.createServer((req, res) => {
   try {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      return reply(res, 405, 'text/plain; charset=utf-8', 'Method not allowed', { Allow: 'GET, HEAD' });
-    }
     let url;
     try { url = new URL(req.url, 'http://localhost'); }
     catch { return reply(res, 400, 'text/plain; charset=utf-8', 'Bad request'); }
+    if (req.method === 'POST' && url.pathname === '/admin/broadcast') {
+      // Maintenance/announcement push to all connected clients. Same admin
+      // auth + lockout as /admin, plus its own rate limit and body cap.
+      const ip = clientIp(req);
+      const auth = req.headers.authorization || '';
+      const candidate = auth.startsWith('Bearer ') ? auth.slice(7) : url.searchParams.get('token');
+      if (!tokenOk(candidate)) {
+        const locked = rateLimited(adminFails, ip, ADMIN_FAIL_LIMIT, 10 * 60000);
+        return reply(res, locked ? 429 : 401, 'text/plain; charset=utf-8',
+          locked ? 'Too many failed attempts. Try again later.' : 'Unauthorized.');
+      }
+      if (rateLimited(broadcastHits, ip, BROADCAST_RATE, 3600000)) {
+        return reply(res, 429, 'text/plain; charset=utf-8', 'Broadcast rate limit.');
+      }
+      let body = '';
+      req.on('data', chunk => { body += chunk; if (body.length > 2048) req.destroy(); });
+      req.on('end', () => {
+        let message = 'সাময়িক সমস্যার জন্য আন্তরিকভাবে দুঃখিত 🙏 সাইটের কাজ চলছে, ৫ মিনিট পর আবার আসুন।';
+        try {
+          const parsed = JSON.parse(body || '{}');
+          if (parsed && typeof parsed.message === 'string' && parsed.message.trim()) {
+            message = cleanText(parsed.message, 300);
+          }
+        } catch {}
+        let delivered = 0;
+        const payload = JSON.stringify({ type: 'maintenance', message });
+        for (const ws of clients) if (ws.readyState === ws.OPEN) { ws.send(payload); delivered++; }
+        reply(res, 200, 'application/json', JSON.stringify({ ok: true, delivered }));
+      });
+      return;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return reply(res, 405, 'text/plain; charset=utf-8', 'Method not allowed', { Allow: 'GET, HEAD, POST' });
+    }
 
     // Only exact, intended routes are served — no static file serving at all,
     // so there is no path-traversal / directory-listing surface.
@@ -159,6 +200,14 @@ const server = http.createServer((req, res) => {
       const html = INDEX_TEMPLATE.split('__CSP_NONCE__').join(nonce);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...securityHeaders(nonce) });
       return res.end(req.method === 'HEAD' ? undefined : html);
+    }
+    if (url.pathname === '/og.png' && OG_PNG) {
+      return reply(res, 200, 'image/png', req.method === 'HEAD' ? undefined : OG_PNG,
+        { 'Cache-Control': 'public, max-age=86400' });
+    }
+    if (url.pathname === '/favicon.svg' && FAVICON_SVG) {
+      return reply(res, 200, 'image/svg+xml', req.method === 'HEAD' ? undefined : FAVICON_SVG,
+        { 'Cache-Control': 'public, max-age=86400' });
     }
     if (url.pathname === '/health') {
       // Anonymous aggregate stats only — no IPs, no identities, no content.
@@ -227,8 +276,12 @@ function tryMatch(ws) {
   const partner = queue.find(q => q !== ws && q.readyState === q.OPEN);
   if (!partner) return false;
   removeFromQueue(ws); removeFromQueue(partner);
-  const room = { id: crypto.randomUUID(), a: ws, b: partner, log: [], startedAt: new Date().toISOString() };
+  const room = { id: crypto.randomUUID(), a: ws, b: partner, log: [], msgSeq: 0,
+    aSession: ws._session, bSession: partner._session, graceTimer: null,
+    startedAt: new Date().toISOString() };
   ws._room = room; partner._room = room;
+  const sa = sessions.get(ws._session); if (sa) sa.room = room;
+  const sb = sessions.get(partner._session); if (sb) sb.room = room;
   totalMatches++;
   send(ws, { type: 'matched' });
   send(partner, { type: 'matched' });
@@ -243,8 +296,12 @@ function enqueue(ws) {
 function endRoom(ws, reason) {
   const room = ws._room;
   if (!room) return;
+  if (room.graceTimer) { clearTimeout(room.graceTimer); room.graceTimer = null; }
   const other = room.a === ws ? room.b : room.a;
   ws._room = null; if (other) other._room = null;
+  for (const tok of [room.aSession, room.bSession]) {
+    const sess = sessions.get(tok); if (sess && sess.room === room) sess.room = null;
+  }
   room.log.length = 0; // chat deleted from memory
   if (other && other.readyState === other.OPEN) send(other, { type: 'partner_left', reason: reason || 'left' });
 }
@@ -284,7 +341,7 @@ const wss = new WebSocketServer({
 wss.on('connection', (ws, req) => {
   const ip = clientIp(req);
   ws._ip = ip; ws._room = null; ws._joined = false;
-  ws._msgTimes = []; ws._typingTimes = []; ws._actionTimes = [];
+  ws._msgTimes = []; ws._typingTimes = []; ws._actionTimes = []; ws._seenTimes = [];
   ws._alive = true; ws._lastSeen = Date.now();
 
   if ((bans.get(ip) || 0) > Date.now()) {
@@ -301,9 +358,11 @@ wss.on('connection', (ws, req) => {
   }
   connPerIp.set(ip, (connPerIp.get(ip) || 0) + 1);
 
+  ws._session = crypto.randomBytes(32).toString('hex');
+  sessions.set(ws._session, { ws, room: null, joined: false, timer: null });
   clients.add(ws);
   broadcastOnline();
-  send(ws, { type: 'hello' });
+  send(ws, { type: 'hello', session: ws._session });
 
   if (GEO_CHECK !== 'off') {
     fetch(`https://ipapi.co/${encodeURIComponent(ip)}/json/`,
@@ -342,6 +401,7 @@ wss.on('connection', (ws, req) => {
         if (ws._room) endRoom(ws, 'next');
         removeFromQueue(ws);
         ws._joined = true;
+        const sj = sessions.get(ws._session); if (sj) sj.joined = true;
         return enqueue(ws);
       }
       case 'msg': {
@@ -353,11 +413,55 @@ wss.on('connection', (ws, req) => {
         }
         const warn = personalInfoWarning(text);
         if (warn) send(ws, { type: 'safety_warn', kind: warn });
+        const id = ++ws._room.msgSeq;
+        // Reply quote: client sends replyTo (message id) + a short snapshot
+        // of the quoted text; both strictly validated/capped, rendered by
+        // the client via textContent only.
+        const replyTo = Number.isInteger(m.replyTo) && m.replyTo > 0 && m.replyTo <= ws._room.msgSeq
+          ? m.replyTo : null;
+        const quote = replyTo && typeof m.quote === 'string' ? cleanText(m.quote, 200) : null;
         if (ws._room.log.length < MAX_LOG) {
           ws._room.log.push({ from: ws === ws._room.a ? 'A' : 'B', text, at: new Date().toISOString() });
         }
         const other = ws._room.a === ws ? ws._room.b : ws._room.a;
-        return send(other, { type: 'msg', text });
+        send(ws, { type: 'msg_ack', id });
+        return send(other, { type: 'msg', id, text, replyTo, quote });
+      }
+      case 'seen': {
+        if (!ws._room || !Number.isInteger(m.id) || m.id <= 0) return;
+        if (rateLimited({ get: () => ws._seenTimes, set: () => {} }, null, SEEN_RATE, 60000)) return;
+        const other = ws._room.a === ws ? ws._room.b : ws._room.a;
+        return send(other, { type: 'seen', id: m.id });
+      }
+      case 'resume': {
+        // Reconnect with the session token issued in 'hello': reattach to
+        // the same room if the grace period has not expired.
+        if (typeof m.session !== 'string' || !SESSION_RE.test(m.session)) {
+          return send(ws, { type: 'resume_failed' });
+        }
+        const sess = sessions.get(m.session);
+        if (!sess || sess.ws === ws) return send(ws, { type: 'resume_failed' });
+        // Drop the throwaway session created for this new socket.
+        sessions.delete(ws._session);
+        if (sess.timer) { clearTimeout(sess.timer); sess.timer = null; }
+        const old = sess.ws;
+        sess.ws = ws;
+        ws._session = m.session;
+        ws._joined = !!sess.joined;
+        ws._room = sess.room || null;
+        if (ws._room) {
+          if (ws._room.graceTimer) { clearTimeout(ws._room.graceTimer); ws._room.graceTimer = null; }
+          if (ws._room.a === old) ws._room.a = ws; else if (ws._room.b === old) ws._room.b = ws;
+          const other = ws._room.a === ws ? ws._room.b : ws._room.a;
+          send(ws, { type: 'resumed', matched: true });
+          if (other && other.readyState === other.OPEN) send(other, { type: 'partner_back' });
+        } else if (ws._joined) {
+          send(ws, { type: 'resumed', matched: false });
+          enqueue(ws);
+        } else {
+          send(ws, { type: 'resume_failed', session: ws._session });
+        }
+        return;
       }
       case 'typing': {
         if (!ws._room) return;
@@ -410,7 +514,26 @@ wss.on('connection', (ws, req) => {
 
   ws.on('close', () => {
     removeFromQueue(ws);
-    endRoom(ws, 'disconnected');
+    const sess = sessions.get(ws._session);
+    if (ws._room && sess && sess.ws === ws) {
+      // Network drop: keep the room for a grace period, tell the partner
+      // "reconnecting", and only end the chat if they don't come back.
+      const room = ws._room;
+      const other = room.a === ws ? room.b : room.a;
+      if (other && other.readyState === other.OPEN) {
+        send(other, { type: 'partner_reconnecting', seconds: Math.round(RECONNECT_GRACE_MS / 1000) });
+      }
+      sess.timer = setTimeout(() => {
+        sessions.delete(ws._session);
+        if (room.a === ws || room.b === ws) endRoom(ws, 'disconnected');
+      }, RECONNECT_GRACE_MS);
+      if (sess.timer.unref) sess.timer.unref();
+    } else if (sess && sess.ws === ws) {
+      // Not in a room: keep session briefly so a quick reconnect can resume
+      // queue position state; then forget it.
+      sess.timer = setTimeout(() => sessions.delete(ws._session), RECONNECT_GRACE_MS);
+      if (sess.timer.unref) sess.timer.unref();
+    }
     clients.delete(ws);
     const n = (connPerIp.get(ip) || 1) - 1;
     if (n <= 0) connPerIp.delete(ip); else connPerIp.set(ip, n);
