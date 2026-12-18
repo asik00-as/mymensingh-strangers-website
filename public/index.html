@@ -48,16 +48,6 @@
   .dot{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px rgba(29,185,122,.18)}
   .online-line b{color:var(--text);font-size:16px}
 
-  .district-label{font-size:13px;color:var(--faint);margin-bottom:9px}
-  .pills{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
-  .pill{
-    padding:9px 16px;border-radius:999px;border:1px solid var(--line);
-    background:rgba(255,255,255,.03);color:var(--muted);font-size:14px;font-weight:600;
-    transition:all .15s;
-  }
-  .pill:hover{border-color:var(--green);color:var(--text)}
-  .pill[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:#04150c}
-
   .age{display:flex;gap:11px;align-items:flex-start;margin-bottom:22px;cursor:pointer;font-size:13.5px;line-height:1.55;color:var(--muted)}
   .age input{width:20px;height:20px;margin-top:1px;flex:none;accent-color:var(--green)}
   .age small{color:var(--faint)}
@@ -174,14 +164,6 @@
         <span><b id="onlineCount">–</b> strangers online now</span>
       </div>
 
-      <div class="district-label">আপনার জেলা / Your district</div>
-      <div class="pills" id="districtPills" role="group" aria-label="District">
-        <button type="button" class="pill" data-district="Mymensingh" aria-pressed="true">ময়মনসিংহ</button>
-        <button type="button" class="pill" data-district="Jamalpur" aria-pressed="false">জামালপুর</button>
-        <button type="button" class="pill" data-district="Sherpur" aria-pressed="false">শেরপুর</button>
-        <button type="button" class="pill" data-district="Netrokona" aria-pressed="false">নেত্রকোনা</button>
-      </div>
-
       <label class="age">
         <input type="checkbox" id="adult">
         <span>আমার বয়স ১৮ বছর বা তার বেশি। অপরিচিতকে phone number, ঠিকানা বা ব্যক্তিগত তথ্য শেয়ার করব না।<br>
@@ -252,16 +234,7 @@
 
 <script nonce="__CSP_NONCE__">
 const $ = id => document.getElementById(id);
-let ws = null, matched = false, inChat = false, typingTimer = null, district = 'Mymensingh';
-
-/* district pills */
-$('districtPills').addEventListener('click', e => {
-  const btn = e.target.closest('.pill');
-  if (!btn) return;
-  district = btn.dataset.district;
-  document.querySelectorAll('#districtPills .pill').forEach(p =>
-    p.setAttribute('aria-pressed', p === btn ? 'true' : 'false'));
-});
+let ws = null, matched = false, inChat = false, typingTimer = null;
 
 /* 18+ gate */
 $('adult').addEventListener('change', e => {
@@ -323,8 +296,8 @@ function connect() {
     else if (m.type === 'matched') {
       matched = true; showWaiting(false); setComposer(true);
       $('chatTitle').textContent = 'Stranger';
-      $('chatMeta').textContent = 'From ' + m.district + (m.sameDistrict ? ' · same district' : '');
-      sysMsg('Connected to a stranger from ' + m.district + '. ভদ্রভাবে কথা বলুন, ব্যক্তিগত তথ্য শেয়ার করবেন না।');
+      $('chatMeta').textContent = 'ময়মনসিংহ বিভাগ';
+      sysMsg('Connected to a stranger. ভদ্রভাবে কথা বলুন, ব্যক্তিগত তথ্য শেয়ার করবেন না।');
     }
     else if (m.type === 'msg') { setTyping(false); if (matched) $('chatTitle').textContent = 'Stranger'; bubble(m.text, 'them'); }
     else if (m.type === 'typing') {
@@ -370,7 +343,7 @@ function startChat() {
   $('landing').classList.add('hidden');
   $('chatView').classList.remove('hidden');
   showWaiting(true);
-  const join = () => ws.send(JSON.stringify({ type: 'join', adult: true, district }));
+  const join = () => ws.send(JSON.stringify({ type: 'join', adult: true }));
   if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
     connect();
     ws.addEventListener('open', join, { once: true });
